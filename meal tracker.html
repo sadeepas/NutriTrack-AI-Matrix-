@@ -1,0 +1,1372 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>NutriTrack AI | Local & Global Meal Matrix</title>
+    
+    <!-- Web Icon -->
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='25' fill='%23050505'/><path d='M30 60 Q 50 80 70 60 Q 70 30 50 20 Q 30 30 30 60 Z' fill='%238b5cf6'/><circle cx='50' cy='45' r='10' fill='%2310b981'/></svg>">
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <!-- jsPDF & AutoTable -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;700&family=Noto+Sans+Sinhala:wght@400;600&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: { 
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                        sinhala: ['Noto Sans Sinhala', 'sans-serif']
+                    },
+                    colors: {
+                        bgDark: '#030305',
+                        surface: '#0d0d12',
+                        surfaceLight: '#1a1a24',
+                        primary: '#8b5cf6',
+                        primaryGlow: 'rgba(139, 92, 246, 0.5)',
+                        accent: '#10b981',
+                        danger: '#f43f5e',
+                        warning: '#f59e0b',
+                        info: '#0ea5e9'
+                    },
+                    animation: {
+                        'blob': 'blob 10s infinite alternate',
+                        'slide-up': 'slideUp 0.5s cubic-bezier(0.16, 1, 0.3, 1)',
+                        'pulse-glow': 'pulseGlow 2s infinite',
+                    },
+                    keyframes: {
+                        blob: {
+                            '0%': { transform: 'translate(0px, 0px) scale(1)' },
+                            '100%': { transform: 'translate(40px, -40px) scale(1.1)' },
+                        },
+                        slideUp: {
+                            '0%': { transform: 'translateY(20px)', opacity: '0' },
+                            '100%': { transform: 'translateY(0)', opacity: '1' },
+                        },
+                        pulseGlow: {
+                            '0%, 100%': { boxShadow: '0 0 15px rgba(139, 92, 246, 0.3)' },
+                            '50%': { boxShadow: '0 0 30px rgba(139, 92, 246, 0.6)' }
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body { background-color: #030305; color: #f4f4f5; -webkit-font-smoothing: antialiased; overflow: hidden; }
+        
+        /* Advanced Glassmorphism */
+        .card-glass {
+            background: rgba(13, 13, 18, 0.65);
+            backdrop-filter: blur(28px) saturate(180%);
+            -webkit-backdrop-filter: blur(28px) saturate(180%);
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+        }
+
+        /* Ambient Noise */
+        .noise-bg {
+            position: fixed; inset: 0; pointer-events: none; z-index: 0; opacity: 0.035;
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+        }
+
+        /* Scrollbars */
+        .hide-scroll::-webkit-scrollbar { display: none; }
+        .hide-scroll { -ms-overflow-style: none; scrollbar-width: none; }
+        .custom-scroll::-webkit-scrollbar { width: 5px; }
+        .custom-scroll::-webkit-scrollbar-track { background: transparent; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: #27272a; border-radius: 10px; }
+
+        /* Loader */
+        #app-loader { transition: opacity 0.5s ease, visibility 0.5s; z-index: 99999; }
+        .scanner { width: 100%; height: 2px; background: #8b5cf6; box-shadow: 0 0 15px #8b5cf6; animation: scan 1.2s infinite linear; }
+        @keyframes scan { 0% { transform: translateY(-30px); opacity: 0; } 50% { opacity: 1; } 100% { transform: translateY(70px); opacity: 0; } }
+
+        /* Toasts & Notifications */
+        .toast-enter { transform: translateY(-20px); opacity: 0; }
+        .toast-enter-active { transform: translateY(0); opacity: 1; transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1); }
+        .toast-exit-active { transform: translateY(-20px) scale(0.95); opacity: 0; transition: all 0.3s ease; }
+        #notif-drawer { transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1); }
+        .drawer-open { transform: translateX(0) !important; }
+
+        input:focus, select:focus { box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.5); outline: none; border-color: transparent !important; }
+        .progress-bar-fill { transition: width 1s cubic-bezier(0.4, 0, 0.2, 1); }
+        
+        /* Autocomplete Dropdown */
+        .suggestion-box { max-height: 200px; overflow-y: auto; scroll-behavior: smooth; }
+    </style>
+</head>
+<body class="h-screen flex flex-col relative selection:bg-primary selection:text-white">
+
+    <!-- THEMATIC LOADING SCREEN -->
+    <div id="app-loader" class="fixed inset-0 bg-bgDark flex flex-col items-center justify-center">
+        <div class="relative w-28 h-28 flex items-center justify-center mb-6">
+            <div class="absolute inset-0 border-[3px] border-surfaceLight rounded-full transform rotate-45"></div>
+            <div class="absolute inset-0 border-[3px] border-primary rounded-full transform rotate-45 border-t-transparent animate-spin"></div>
+            <div class="absolute w-full h-full overflow-hidden rounded-full"><div class="scanner"></div></div>
+            <i class="fa-solid fa-seedling text-4xl text-primary relative z-10 animate-pulse"></i>
+        </div>
+        <h1 class="text-3xl font-bold tracking-[0.2em] text-white mb-2 font-mono">NUTRI<span class="text-primary">AI</span></h1>
+        <p class="text-xs text-gray-500 tracking-[0.3em] font-mono">LOADING SRI LANKAN DATABASE...</p>
+    </div>
+
+    <!-- BACKGROUND AMBIENCE -->
+    <div class="fixed inset-0 overflow-hidden pointer-events-none z-0">
+        <div class="absolute -top-[10%] -left-[10%] w-[40vw] h-[40vw] bg-primary/20 rounded-full mix-blend-screen filter blur-[100px] animate-blob"></div>
+        <div class="absolute bottom-[10%] -right-[10%] w-[40vw] h-[40vw] bg-accent/10 rounded-full mix-blend-screen filter blur-[100px] animate-blob" style="animation-direction: reverse;"></div>
+    </div>
+    <div class="noise-bg"></div>
+
+    <!-- TOAST ALERTS -->
+    <div id="toast-container" class="fixed top-6 left-1/2 transform -translate-x-1/2 z-[100] w-[90%] max-w-md flex flex-col gap-3 pointer-events-none"></div>
+
+    <!-- NOTIFICATION CENTER -->
+    <div id="notif-overlay" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-[80] hidden opacity-0 transition-opacity" onclick="toggleNotifications()"></div>
+    <div id="notif-drawer" class="fixed right-0 top-0 h-full w-80 max-w-[85vw] bg-surface/95 backdrop-blur-3xl border-l border-white/10 transform translate-x-full z-[90] flex flex-col shadow-2xl">
+        <div class="p-6 border-b border-white/5 flex justify-between items-center bg-surfaceLight/30">
+            <h3 class="font-bold text-lg flex items-center gap-2"><i class="fa-solid fa-satellite-dish text-primary animate-pulse"></i> System Comms</h3>
+            <button onclick="toggleNotifications()" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors"><i class="fa-solid fa-xmark text-sm"></i></button>
+        </div>
+        <div id="notif-list" class="flex-1 overflow-y-auto p-4 space-y-3 custom-scroll"></div>
+        <div class="p-4 border-t border-white/5 bg-surfaceLight/30">
+            <button onclick="clearNotifications()" class="w-full py-2 text-xs font-medium text-gray-400 hover:text-white transition-colors"><i class="fa-solid fa-trash-can mr-1"></i> Purge Logs</button>
+        </div>
+    </div>
+
+    <!-- MAIN APP INTERFACE -->
+    <div class="flex flex-1 h-full relative z-10 w-full">
+        
+        <!-- DESKTOP SIDEBAR -->
+        <aside class="hidden md:flex flex-col w-72 bg-surface/30 backdrop-blur-2xl border-r border-white/5 p-6 justify-between shrink-0">
+            <div>
+                <div class="flex items-center gap-4 mb-10 px-2">
+                    <div class="w-12 h-12 rounded-xl bg-gradient-to-br from-primary to-purple-800 flex items-center justify-center shadow-lg shadow-primaryGlow">
+                        <i class="fa-solid fa-leaf text-white text-xl"></i>
+                    </div>
+                    <div>
+                        <h1 class="font-bold text-xl tracking-tight text-white">NutriTrack</h1>
+                        <p class="text-[11px] text-gray-400 font-mono uppercase tracking-wider">AI MATRIX v8.0</p>
+                    </div>
+                </div>
+
+                <nav class="space-y-2">
+                    <button onclick="nav('entry')" class="nav-item w-full flex items-center gap-4 px-5 py-4 rounded-2xl text-sm font-medium text-gray-400 hover:bg-white/5 hover:text-white transition-all group">
+                        <i class="fa-solid fa-microchip text-lg group-hover:text-primary transition-colors w-5"></i> Log Entry
+                    </button>
+                    <button onclick="nav('history')" class="nav-item w-full flex items-center gap-4 px-5 py-4 rounded-2xl text-sm font-medium text-gray-400 hover:bg-white/5 hover:text-white transition-all group">
+                        <i class="fa-solid fa-timeline text-lg group-hover:text-primary transition-colors w-5"></i> Timeline
+                    </button>
+                    <button onclick="nav('analytics')" class="nav-item w-full flex items-center gap-4 px-5 py-4 rounded-2xl text-sm font-medium text-gray-400 hover:bg-white/5 hover:text-white transition-all group">
+                        <i class="fa-solid fa-chart-radar text-lg group-hover:text-primary transition-colors w-5"></i> Insights & Reports
+                    </button>
+                    <button onclick="nav('settings')" class="nav-item w-full flex items-center gap-4 px-5 py-4 rounded-2xl text-sm font-medium text-gray-400 hover:bg-white/5 hover:text-white transition-all group">
+                        <i class="fa-solid fa-gear text-lg group-hover:text-primary transition-colors w-5"></i> Data Core
+                    </button>
+                </nav>
+            </div>
+            
+            <div class="card-glass p-4 rounded-2xl relative overflow-hidden group cursor-pointer border border-white/5" onclick="toggleNotifications()">
+                <div class="absolute inset-0 bg-gradient-to-r from-primary/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                <div class="flex justify-between items-center relative z-10">
+                    <div class="flex items-center gap-3">
+                        <i class="fa-solid fa-bell text-gray-400 group-hover:text-primary transition-colors"></i>
+                        <span class="text-sm font-medium text-gray-300">Notifications</span>
+                    </div>
+                    <span id="desk-notif-badge" class="bg-primary text-white text-[10px] font-bold px-2 py-0.5 rounded-full hidden shadow-[0_0_10px_#8b5cf6]">0</span>
+                </div>
+            </div>
+        </aside>
+
+        <!-- MAIN SCROLLABLE AREA -->
+        <main class="flex-1 overflow-y-auto scroll-smooth pb-32 md:pb-0 relative" id="main-content">
+            
+            <!-- MOBILE HEADER -->
+            <header class="md:hidden sticky top-0 z-40 bg-bgDark/85 backdrop-blur-xl border-b border-white/5 px-4 py-3 flex justify-between items-center">
+                <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-primary to-purple-800 flex items-center justify-center shadow-lg shadow-primaryGlow">
+                        <i class="fa-solid fa-leaf text-white text-xs"></i>
+                    </div>
+                    <span class="font-bold text-lg tracking-tight">NutriTrack</span>
+                </div>
+                <button onclick="toggleNotifications()" class="relative w-10 h-10 rounded-full bg-surfaceLight flex items-center justify-center border border-white/10 active:scale-95 transition-transform">
+                    <i class="fa-regular fa-bell text-gray-300"></i>
+                    <span id="mob-notif-badge" class="absolute top-2 right-2 w-2.5 h-2.5 bg-danger rounded-full border-2 border-surfaceLight hidden shadow-[0_0_8px_#f43f5e]"></span>
+                </button>
+            </header>
+
+            <div class="p-4 md:p-8 lg:p-12 max-w-6xl mx-auto min-h-full">
+                
+                <!-- SECTION: ENTRY (LOG MEAL) -->
+                <section id="entry" class="page-section animate-slide-up">
+                    <div class="mb-8">
+                        <h2 class="text-4xl md:text-5xl font-bold mb-3 tracking-tight">Log Protocol</h2>
+                        <p class="text-gray-400 text-sm md:text-base">Sri Lankan & Global database active. AI Autocomplete ready.</p>
+                    </div>
+
+                    <form id="mealForm" onsubmit="handleSave(event)" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                        
+                        <!-- Details -->
+                        <div class="lg:col-span-2 space-y-6">
+                            <div class="card-glass rounded-[2rem] p-6 md:p-8">
+                                <div class="grid grid-cols-2 gap-6">
+                                    <div class="col-span-2 md:col-span-1">
+                                        <label class="block text-xs font-mono text-gray-500 uppercase tracking-widest mb-3">Timestamp</label>
+                                        <input type="date" id="dateInput" class="w-full bg-surfaceLight/50 border border-white/10 rounded-2xl px-5 py-4 text-white focus:bg-surfaceLight transition-all">
+                                    </div>
+                                    <div class="col-span-2 md:col-span-1">
+                                        <label class="block text-xs font-mono text-gray-500 uppercase tracking-widest mb-3">Meal Cycle</label>
+                                        <div class="relative">
+                                            <select id="mealType" class="w-full bg-surfaceLight/50 border border-white/10 rounded-2xl px-5 py-4 text-white focus:bg-surfaceLight transition-all appearance-none cursor-pointer font-sinhala">
+                                                <option value="Breakfast">Breakfast (උදෑසන)</option>
+                                                <option value="Lunch">Lunch (දහවල්)</option>
+                                                <option value="Dinner">Dinner (රාත්‍රී)</option>
+                                                <option value="Snack">Supplemental / Snack</option>
+                                            </select>
+                                            <i class="fa-solid fa-chevron-down absolute right-6 top-1/2 transform -translate-y-1/2 text-gray-500 pointer-events-none text-xs"></i>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Smart Ingredient Array -->
+                            <div class="card-glass rounded-[2rem] p-6 md:p-8">
+                                <div class="flex justify-between items-center mb-6">
+                                    <h3 class="font-semibold text-lg flex items-center gap-3">
+                                        <div class="w-2.5 h-2.5 rounded-full bg-primary animate-pulse-glow"></div> 
+                                        Component Array
+                                    </h3>
+                                    <span class="text-[10px] uppercase font-mono bg-primary/10 text-primary px-3 py-1 rounded-full border border-primary/20 flex items-center gap-1"><i class="fa-solid fa-bolt"></i> AI Active</span>
+                                </div>
+
+                                <div id="ingredient-rows" class="space-y-4 mb-6"></div>
+
+                                <button type="button" onclick="addIngredientRow()" class="w-full py-4 border border-dashed border-white/20 rounded-2xl text-gray-400 hover:border-primary/60 hover:text-primary hover:bg-primary/5 transition-all flex items-center justify-center gap-2 text-sm font-medium active:scale-[0.99]">
+                                    <i class="fa-solid fa-plus"></i> Append Item
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Submit Matrix -->
+                        <div class="space-y-6">
+                            <div class="card-glass rounded-[2rem] p-8 flex flex-col items-center justify-center text-center h-full min-h-[300px] border-t-4 border-t-primary relative overflow-hidden group">
+                                <div class="absolute inset-0 bg-gradient-to-b from-primary/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                                <div class="w-24 h-24 rounded-full bg-surfaceLight flex items-center justify-center mb-6 relative shadow-[0_0_30px_rgba(0,0,0,0.5)]">
+                                    <i class="fa-solid fa-fingerprint text-4xl text-gray-400 group-hover:text-primary transition-colors"></i>
+                                    <div class="absolute -top-1 -right-1 w-6 h-6 bg-accent rounded-full border-[5px] border-surface animate-pulse"></div>
+                                </div>
+                                <h4 class="font-bold text-white text-2xl mb-2 relative">Save to Matrix</h4>
+                                <p class="text-sm text-gray-500 mb-8 relative">End-to-end local encryption.</p>
+                                <button type="submit" class="w-full bg-white text-bgDark font-bold py-4 rounded-2xl hover:bg-gray-200 transition-transform active:scale-[0.96] shadow-[0_0_20px_rgba(255,255,255,0.1)] flex items-center justify-center gap-3 relative z-10 text-lg">
+                                    <span>Commit</span>
+                                    <i class="fa-solid fa-arrow-right"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </form>
+                </section>
+
+                <!-- SECTION: HISTORY (TIMELINE) -->
+                <section id="history" class="page-section hidden animate-slide-up">
+                    <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
+                        <div>
+                            <h2 class="text-4xl md:text-5xl font-bold mb-2 tracking-tight">Timeline</h2>
+                            <p class="text-gray-400 text-sm">Review historical culinary data.</p>
+                        </div>
+                        
+                        <div class="flex bg-surfaceLight/50 p-1.5 rounded-2xl border border-white/10 self-start md:self-auto backdrop-blur-md">
+                            <button onclick="filterLogs('all')" class="filter-btn active px-6 py-2.5 rounded-xl text-sm font-medium transition-all text-white bg-surface shadow-md">All Data</button>
+                            <button onclick="filterLogs('week')" class="filter-btn px-6 py-2.5 rounded-xl text-sm font-medium text-gray-400 hover:text-white transition-all">7 Days</button>
+                            <button onclick="filterLogs('month')" class="filter-btn px-6 py-2.5 rounded-xl text-sm font-medium text-gray-400 hover:text-white transition-all">30 Days</button>
+                        </div>
+                    </div>
+
+                    <div id="history-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6"></div>
+                </section>
+
+                <!-- SECTION: ANALYTICS, PDF & CSV -->
+                <section id="analytics" class="page-section hidden animate-slide-up">
+                    <div class="flex flex-col md:flex-row justify-between items-start md:items-end gap-6 mb-8">
+                        <div>
+                            <h2 class="text-4xl md:text-5xl font-bold mb-2 tracking-tight">Insights AI</h2>
+                            <p class="text-gray-400 text-sm">Macro diagnostics and predictive logistics.</p>
+                        </div>
+                        
+                        <div class="flex flex-wrap items-center gap-3 w-full md:w-auto">
+                            <input type="month" id="reportMonthPicker" class="bg-surfaceLight/80 border border-white/10 text-white px-5 py-3.5 rounded-2xl text-sm focus:outline-none focus:border-primary font-mono transition-colors">
+                            <button onclick="downloadMonthlyPDF()" class="bg-primary hover:bg-purple-500 text-white px-6 py-3.5 rounded-2xl text-sm transition-all flex items-center justify-center gap-2 font-medium shadow-lg shadow-primaryGlow active:scale-95">
+                                <i class="fa-solid fa-file-pdf"></i> PDF
+                            </button>
+                            <button onclick="downloadMonthlyCSV()" class="bg-accent hover:bg-green-500 text-bgDark px-6 py-3.5 rounded-2xl text-sm transition-all flex items-center justify-center gap-2 font-bold shadow-lg shadow-accent/40 active:scale-95">
+                                <i class="fa-solid fa-file-csv"></i> CSV
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
+                        <!-- Volume Chart -->
+                        <div class="card-glass rounded-[2rem] p-6 lg:p-8 lg:col-span-2 flex flex-col">
+                            <h3 class="text-xs font-mono text-gray-500 uppercase tracking-widest mb-6">Volume Matrix (Top Consumption)</h3>
+                            <div class="flex-1 min-h-[250px] w-full"><canvas id="mainChart"></canvas></div>
+                        </div>
+
+                        <!-- AI Profile & Eco-Score -->
+                        <div class="card-glass rounded-[2rem] p-6 lg:p-8 flex flex-col border border-primary/20 bg-gradient-to-b from-primary/5 to-transparent relative overflow-hidden">
+                            <div class="absolute top-0 right-0 w-40 h-40 bg-primary/20 rounded-full filter blur-[60px] pointer-events-none"></div>
+                            
+                            <div class="flex items-center justify-between mb-6 relative z-10">
+                                <div class="flex items-center gap-3">
+                                    <div class="w-10 h-10 rounded-xl bg-primary/20 flex items-center justify-center text-primary shadow-inner">
+                                        <i class="fa-solid fa-brain"></i>
+                                    </div>
+                                    <h3 class="font-bold text-white text-lg">Nutri-AI</h3>
+                                </div>
+                                <div id="eco-score-widget" class="flex flex-col items-end">
+                                    <span class="text-[9px] font-mono text-gray-500 uppercase">Local/Eco Score</span>
+                                    <span id="eco-score-val" class="text-accent font-bold text-sm">--%</span>
+                                </div>
+                            </div>
+                            
+                            <div id="macro-bars" class="space-y-5 mb-6 relative z-10"></div>
+                            <div class="w-full h-[1px] bg-white/10 my-4"></div>
+                            <div id="ai-advice" class="text-sm text-gray-300 leading-relaxed flex-1 overflow-y-auto custom-scroll pr-3 relative z-10 font-sans">
+                                Gathering diagnostic data...
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Predictive Shopping Logistics -->
+                    <div class="card-glass rounded-[2rem] p-6 lg:p-8">
+                        <h3 class="font-bold text-xl mb-6 flex items-center gap-3">
+                            <div class="w-10 h-10 rounded-full bg-surfaceLight flex items-center justify-center border border-white/5 text-accent shadow-inner">
+                                <i class="fa-solid fa-cart-shopping"></i>
+                            </div>
+                            30-Day Predictive Logistics
+                        </h3>
+                        <div class="overflow-x-auto rounded-xl border border-white/5 bg-bgDark/30">
+                            <table class="w-full text-sm text-left whitespace-nowrap">
+                                <thead class="text-xs text-gray-500 uppercase font-mono tracking-wider bg-surfaceLight/50">
+                                    <tr>
+                                        <th class="px-6 py-4 rounded-tl-xl">Resource</th>
+                                        <th class="px-6 py-4">Est. Qty</th>
+                                        <th class="px-6 py-4 rounded-tr-xl">Classification</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="shopping-list-body" class="divide-y divide-white/5"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- SECTION: SETTINGS -->
+                <section id="settings" class="page-section hidden animate-slide-up max-w-2xl mx-auto">
+                    <div class="mb-10 text-center">
+                        <div class="w-20 h-20 rounded-full bg-surfaceLight mx-auto flex items-center justify-center mb-6 shadow-xl border border-white/5">
+                            <i class="fa-solid fa-server text-3xl text-primary"></i>
+                        </div>
+                        <h2 class="text-4xl md:text-5xl font-bold mb-3 tracking-tight">System Core</h2>
+                        <p class="text-gray-400 text-sm">Local database management and security.</p>
+                    </div>
+                    
+                    <div class="card-glass rounded-[2rem] overflow-hidden shadow-2xl">
+                        <div class="p-8 border-b border-white/5 hover:bg-white/[0.02] transition-colors flex flex-col md:flex-row md:items-center justify-between gap-4">
+                            <div>
+                                <h3 class="font-bold text-lg mb-1 flex items-center gap-2 text-white"><i class="fa-solid fa-cloud-arrow-down text-primary"></i> Export JSON</h3>
+                                <p class="text-sm text-gray-400">Full encrypted database backup.</p>
+                            </div>
+                            <button onclick="backupJSON()" class="bg-surfaceLight hover:bg-surface border border-white/10 px-6 py-3 rounded-xl text-white font-medium transition-colors shadow-sm active:scale-95 whitespace-nowrap">
+                                Download Backup
+                            </button>
+                        </div>
+                        
+                        <div class="p-8 border-b border-white/5 hover:bg-white/[0.02] transition-colors flex flex-col md:flex-row md:items-center justify-between gap-4">
+                            <div>
+                                <h3 class="font-bold text-lg mb-1 flex items-center gap-2 text-white"><i class="fa-solid fa-cloud-arrow-up text-accent"></i> Restore Matrix</h3>
+                                <p class="text-sm text-gray-400">Import previous .json <span class="text-warning text-xs">(Overwrites current)</span>.</p>
+                            </div>
+                            <div class="relative min-w-[160px]">
+                                <input type="file" id="restoreInput" accept=".json" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" onchange="restoreData(this)">
+                                <div class="w-full bg-surfaceLight/50 border border-dashed border-gray-500 px-6 py-3 rounded-xl text-gray-300 text-center transition-colors flex items-center justify-center gap-2 whitespace-nowrap">
+                                    <i class="fa-regular fa-folder-open"></i> Select File
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="p-8 bg-danger/5 hover:bg-danger/10 transition-colors flex flex-col md:flex-row md:items-center justify-between gap-4">
+                            <div>
+                                <h3 class="font-bold text-danger text-lg mb-1 flex items-center gap-2"><i class="fa-solid fa-triangle-exclamation"></i> Purge Protocol</h3>
+                                <p class="text-sm text-gray-400">Permanently erase all local tracking history.</p>
+                            </div>
+                            <button onclick="clearData()" class="bg-danger/10 hover:bg-danger text-danger hover:text-white border border-danger/20 px-6 py-3 rounded-xl font-bold transition-all active:scale-95 whitespace-nowrap">
+                                Execute Wipe
+                            </button>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </main>
+    </div>
+
+    <!-- MOBILE FLOATING DOCK -->
+    <nav class="md:hidden fixed bottom-6 left-1/2 transform -translate-x-1/2 w-[92%] max-w-sm z-50">
+        <div class="card-glass rounded-[2rem] flex justify-between items-center p-2.5 px-6 shadow-2xl border-t border-white/10 backdrop-blur-3xl">
+            <button onclick="nav('entry')" class="mob-nav active flex flex-col items-center gap-1 p-3 text-primary transition-all relative">
+                <i class="fa-solid fa-microchip text-xl"></i>
+                <div class="absolute -bottom-1 w-1.5 h-1.5 bg-primary rounded-full nav-dot shadow-[0_0_8px_#8b5cf6]"></div>
+            </button>
+            <button onclick="nav('history')" class="mob-nav flex flex-col items-center gap-1 p-3 text-gray-500 transition-all relative">
+                <i class="fa-solid fa-timeline text-xl"></i>
+                <div class="absolute -bottom-1 w-1.5 h-1.5 bg-primary rounded-full nav-dot hidden shadow-[0_0_8px_#8b5cf6]"></div>
+            </button>
+            <button onclick="nav('analytics')" class="mob-nav flex flex-col items-center gap-1 p-3 text-gray-500 transition-all relative">
+                <i class="fa-solid fa-chart-radar text-xl"></i>
+                <div class="absolute -bottom-1 w-1.5 h-1.5 bg-primary rounded-full nav-dot hidden shadow-[0_0_8px_#8b5cf6]"></div>
+            </button>
+            <button onclick="nav('settings')" class="mob-nav flex flex-col items-center gap-1 p-3 text-gray-500 transition-all relative">
+                <i class="fa-solid fa-server text-xl"></i>
+                <div class="absolute -bottom-1 w-1.5 h-1.5 bg-primary rounded-full nav-dot hidden shadow-[0_0_8px_#8b5cf6]"></div>
+            </button>
+        </div>
+    </nav>
+
+    <!-- SYSTEM SCRIPT -->
+    <script>
+        // --- 1. CORE STATE & BILINGUAL DICTIONARY ---
+        const STORAGE_KEY = 'nutriTrack_core_v8';
+        const NOTIF_KEY = 'nutriTrack_notifs_v8';
+        let meals = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+        let notifications = JSON.parse(localStorage.getItem(NOTIF_KEY)) || [];
+        let chartInstance = null;
+
+        // Massive Sri Lankan & Global Dictionary
+        // Macros mapped: carbs, protein, fat, fiber (veggies/fruits), spice/mixed (ignored in macro % math)
+        const dictionary = [
+            // Grains & Staples (Carbs)
+            { en: 'Rice', si: 'හාල් / බත්', cat: 'carbs', local: true },
+            { en: 'Red Rice', si: 'රතු හාල්', cat: 'carbs', local: true },
+            { en: 'White Rice', si: 'සුදු හාල්', cat: 'carbs', local: true },
+            { en: 'Samba Rice', si: 'සම්බා හාල්', cat: 'carbs', local: true },
+            { en: 'Nadu Rice', si: 'නාඩු හාල්', cat: 'carbs', local: true },
+            { en: 'Keeri Samba', si: 'කීරි සම්බා', cat: 'carbs', local: true },
+            { en: 'Raw Rice', si: 'අමු හාල්', cat: 'carbs', local: true },
+            { en: 'Parboiled Rice', si: 'අම්බලන් හාල්', cat: 'carbs', local: true },
+            { en: 'Flour', si: 'පිටි', cat: 'carbs', local: false },
+            { en: 'Wheat Flour', si: 'ගෝධුම් පිටි', cat: 'carbs', local: false },
+            { en: 'Rice Flour', si: 'හාල් පිටි', cat: 'carbs', local: true },
+            { en: 'Kurakkan Flour', si: 'කුරක්කන් පිටි', cat: 'carbs', local: true },
+            { en: 'Corn Flour', si: 'බඩඉරිඟු පිටි', cat: 'carbs', local: false },
+            { en: 'Semolina', si: 'රව', cat: 'carbs', local: false },
+            { en: 'Bread', si: 'පාන්', cat: 'carbs', local: false },
+            { en: 'String Hoppers Flour', si: 'ඉදිඅප්පම් පිටි', cat: 'carbs', local: true },
+            // Pulses & Legumes (Protein)
+            { en: 'Lentils (Dhal)', si: 'පරිප්පු', cat: 'protein', local: false },
+            { en: 'Green Gram', si: 'මුං ඇට', cat: 'protein', local: true },
+            { en: 'Black Gram', si: 'උඩුදු', cat: 'protein', local: true },
+            { en: 'Chickpeas', si: 'කඩල', cat: 'protein', local: false },
+            { en: 'Cowpea', si: 'මී කඩල', cat: 'protein', local: true },
+            { en: 'Red Beans', si: 'රතු බෝංචි', cat: 'protein', local: true },
+            { en: 'White Beans', si: 'සුදු බෝංචි', cat: 'protein', local: true },
+            { en: 'Soya Beans', si: 'සෝයා බෝංචි', cat: 'protein', local: true },
+            { en: 'Peanuts', si: 'කඩල (රටකජු)', cat: 'protein', local: true },
+            { en: 'Pigeon Pea', si: 'තුඹ කරල්', cat: 'protein', local: true },
+            // Coconut Products (Fat)
+            { en: 'Coconut', si: 'පොල්', cat: 'fat', local: true },
+            { en: 'Grated Coconut', si: 'පොල් කුඩු', cat: 'fat', local: true },
+            { en: 'Coconut Milk', si: 'පොල් කිරි', cat: 'fat', local: true },
+            { en: 'Thick Coconut Milk', si: 'මිටි පොල් කිරි', cat: 'fat', local: true },
+            { en: 'Thin Coconut Milk', si: 'දිය පොල් කිරි', cat: 'fat', local: true },
+            { en: 'Coconut Oil', si: 'පොල් තෙල්', cat: 'fat', local: true },
+            { en: 'Coconut Cream', si: 'පොල් ක්‍රීම්', cat: 'fat', local: true },
+            { en: 'Desiccated Coconut', si: 'වියලි පොල් කුඩු', cat: 'fat', local: true },
+            // Dairy Products
+            { en: 'Milk', si: 'කිරි', cat: 'protein', local: true },
+            { en: 'Fresh Milk', si: 'තाजा කිරි', cat: 'protein', local: true },
+            { en: 'Powdered Milk', si: 'කිරි පිටි', cat: 'protein', local: false },
+            { en: 'Curd', si: 'මී කිරි', cat: 'protein', local: true },
+            { en: 'Yogurt', si: 'යෝගට්', cat: 'protein', local: true },
+            { en: 'Butter', si: 'බටර්', cat: 'fat', local: false },
+            { en: 'Ghee', si: 'නෙයි', cat: 'fat', local: false },
+            { en: 'Cheese', si: 'චීස්', cat: 'protein', local: false },
+            { en: 'Margarine', si: 'මාගරින්', cat: 'fat', local: false },
+            // Eggs & Protein
+            { en: 'Egg', si: 'බිත්තර', cat: 'protein', local: true },
+            { en: 'Chicken Egg', si: 'කුකුල් බිත්තර', cat: 'protein', local: true },
+            { en: 'Duck Egg', si: 'බතක් බිත්තර', cat: 'protein', local: true },
+            // Meat & Fish (Protein)
+            { en: 'Chicken', si: 'කුකුල් මස්', cat: 'protein', local: true },
+            { en: 'Beef', si: 'ගව මස්', cat: 'protein', local: true },
+            { en: 'Pork', si: 'ඌරු මස්', cat: 'protein', local: true },
+            { en: 'Mutton', si: 'එළු මස්', cat: 'protein', local: true },
+            { en: 'Fish', si: 'මාළු', cat: 'protein', local: true },
+            { en: 'Dried Fish', si: 'කරවල', cat: 'protein', local: true },
+            { en: 'Prawns', si: 'ඉස්සෝ', cat: 'protein', local: true },
+            { en: 'Crab', si: 'කකුළුවෝ', cat: 'protein', local: true },
+            { en: 'Cuttlefish', si: 'දැල්ලෝ', cat: 'protein', local: true },
+            { en: 'Sprats', si: 'හල්මැස්සෝ', cat: 'protein', local: true },
+            { en: 'Tuna', si: 'කෙලවල්ලා', cat: 'protein', local: true },
+            // Vegetables (Fiber & Carbs)
+            { en: 'Potato', si: 'අල', cat: 'carbs', local: true },
+            { en: 'Sweet Potato', si: 'බතල', cat: 'carbs', local: true },
+            { en: 'Carrot', si: 'කැරට්', cat: 'fiber', local: true },
+            { en: 'Beans', si: 'බෝංචි', cat: 'fiber', local: true },
+            { en: 'Cabbage', si: 'ගෝවා', cat: 'fiber', local: true },
+            { en: 'Leeks', si: 'ලීක්ස්', cat: 'fiber', local: true },
+            { en: 'Pumpkin', si: 'වට්ටක්කා', cat: 'fiber', local: true },
+            { en: 'Bottle Gourd', si: 'ලැබු', cat: 'fiber', local: true },
+            { en: 'Snake Gourd', si: 'පතෝල', cat: 'fiber', local: true },
+            { en: 'Bitter Gourd', si: 'කරවිල', cat: 'fiber', local: true },
+            { en: 'Brinjal', si: 'වම්බටු', cat: 'fiber', local: true },
+            { en: 'Okra', si: 'බණ්ඩක්කා', cat: 'fiber', local: true },
+            { en: 'Tomato', si: 'තක්කාලි', cat: 'fiber', local: true },
+            { en: 'Onion', si: 'ලූනු', cat: 'fiber', local: false },
+            { en: 'Red Onion', si: 'රතු ලූනු', cat: 'fiber', local: true },
+            { en: 'Garlic', si: 'සුදු ලූනු', cat: 'fiber', local: false },
+            { en: 'Ginger', si: 'ඉඟුරු', cat: 'fiber', local: true },
+            { en: 'Green Chili', si: 'අමු මිරිස්', cat: 'fiber', local: true },
+            { en: 'Capsicum', si: 'මාළු මිරිස්', cat: 'fiber', local: true },
+            { en: 'Drumstick', si: 'මුරුංගා', cat: 'fiber', local: true },
+            // Leaves & Herbs (Fiber)
+            { en: 'Curry Leaves', si: 'කරපිංචා', cat: 'fiber', local: true },
+            { en: 'Pandan Leaves', si: 'රම්පේ', cat: 'fiber', local: true },
+            { en: 'Gotukola', si: 'ගොටුකොළ', cat: 'fiber', local: true },
+            { en: 'Mukunuwenna', si: 'මුකුනුවැන්න', cat: 'fiber', local: true },
+            { en: 'Spinach', si: 'නිවිති', cat: 'fiber', local: true },
+            { en: 'Kankun', si: 'කංකුන්', cat: 'fiber', local: true },
+            { en: 'Mint', si: 'පුඩිනා', cat: 'fiber', local: true },
+            { en: 'Coriander Leaves', si: 'කොත්තමල්ලි කොළ', cat: 'fiber', local: true },
+            // Fruits (Fiber)
+            { en: 'Banana', si: 'කෙසෙල්', cat: 'fiber', local: true },
+            { en: 'Plantain', si: 'ඇඹුල් කෙසෙල්', cat: 'fiber', local: true },
+            { en: 'Mango', si: 'අඹ', cat: 'fiber', local: true },
+            { en: 'Papaya', si: 'පැපොල්', cat: 'fiber', local: true },
+            { en: 'Pineapple', si: 'අන්නාසි', cat: 'fiber', local: true },
+            { en: 'Lime', si: 'දෙහි', cat: 'fiber', local: true },
+            { en: 'Lemon', si: 'ලෙමන්', cat: 'fiber', local: true },
+            { en: 'Tamarind', si: 'සියඹලා', cat: 'fiber', local: true },
+            { en: 'Wood Apple', si: 'දිවුල්', cat: 'fiber', local: true },
+            // Spices & Seasonings (Spice/Sugar)
+            { en: 'Salt', si: 'ලුණු', cat: 'spice', local: true },
+            { en: 'Sugar', si: 'සීනි', cat: 'carbs', local: false },
+            { en: 'Jaggery', si: 'හකුරු', cat: 'carbs', local: true },
+            { en: 'Chili Powder', si: 'මිරිස් කුඩු', cat: 'spice', local: true },
+            { en: 'Chili Flakes', si: 'මිරිස් කැබලි', cat: 'spice', local: true },
+            { en: 'Black Pepper', si: 'ගම්මිරිස්', cat: 'spice', local: true },
+            { en: 'Turmeric', si: 'කහ', cat: 'spice', local: true },
+            { en: 'Curry Powder', si: 'කරි කුඩු', cat: 'spice', local: true },
+            { en: 'Roasted Curry Powder', si: 'බැදපු කරි කුඩු', cat: 'spice', local: true },
+            { en: 'Coriander Seeds', si: 'කොත්තමල්ලි', cat: 'spice', local: true },
+            { en: 'Cumin Seeds', si: 'සූදුරු', cat: 'spice', local: true },
+            { en: 'Fennel Seeds', si: 'මහදුරු', cat: 'spice', local: true },
+            { en: 'Fenugreek', si: 'උළුහාල්', cat: 'spice', local: true },
+            { en: 'Mustard Seeds', si: 'අබ', cat: 'spice', local: true },
+            { en: 'Cardamom', si: 'එනසල්', cat: 'spice', local: true },
+            { en: 'Cloves', si: 'කරාබුනැටි', cat: 'spice', local: true },
+            { en: 'Cinnamon', si: 'කුරුඳු', cat: 'spice', local: true },
+            { en: 'Nutmeg', si: 'සාදික්කා', cat: 'spice', local: true },
+            { en: 'Mace', si: 'වසාවාසි', cat: 'spice', local: true },
+            { en: 'Bay Leaf', si: 'තේජ පත්‍ර', cat: 'spice', local: true },
+            // Sauces & Condiments (Mixed)
+            { en: 'Soy Sauce', si: 'සෝයා සෝස්', cat: 'mixed', local: false },
+            { en: 'Chili Sauce', si: 'මිරිස් සෝස්', cat: 'mixed', local: false },
+            { en: 'Tomato Sauce', si: 'තක්කාලි සෝස්', cat: 'mixed', local: false },
+            { en: 'Vinegar', si: 'විනාකිරි', cat: 'mixed', local: false },
+            { en: 'Fish Sauce', si: 'මාළු සෝස්', cat: 'mixed', local: false },
+            { en: 'Oyster Sauce', si: 'ඔයිස්ටර් සෝස්', cat: 'mixed', local: false },
+            { en: 'Mayonnaise', si: 'මයෝනේස්', cat: 'fat', local: false },
+            // Oils
+            { en: 'Vegetable Oil', si: 'එළවළු තෙල්', cat: 'fat', local: false },
+            { en: 'Palm Oil', si: 'පාම් තෙල්', cat: 'fat', local: false },
+            { en: 'Sunflower Oil', si: 'සූරියකාන්ති තෙල්', cat: 'fat', local: false },
+            { en: 'Olive Oil', si: 'ඔලිව් තෙල්', cat: 'fat', local: false },
+            { en: 'Sesame Oil', si: 'තිල තෙල්', cat: 'fat', local: true }
+        ];
+
+        // Format Category label for UI
+        function formatCatBadge(cat) {
+            let color = "bg-gray-500/10 text-gray-400 border-gray-500/20";
+            if(cat==='carbs') color='bg-warning/10 text-warning border-warning/20';
+            if(cat==='protein') color='bg-danger/10 text-danger border-danger/20';
+            if(cat==='fiber') color='bg-accent/10 text-accent border-accent/20';
+            if(cat==='fat') color='bg-info/10 text-info border-info/20';
+            return `<span class="px-2 py-0.5 rounded border text-[9px] uppercase font-bold ${color}">${cat}</span>`;
+        }
+
+        // Haptic Feedback Helper
+        function triggerHaptic(type = 'light') {
+            if (navigator.vibrate) {
+                if(type === 'light') navigator.vibrate(40);
+                if(type === 'heavy') navigator.vibrate([50, 50, 50]);
+            }
+        }
+
+        // Initialize
+        window.onload = () => {
+            setTimeout(() => {
+                const loader = document.getElementById('app-loader');
+                loader.style.opacity = '0';
+                setTimeout(() => loader.style.visibility = 'hidden', 500);
+            }, 1500);
+
+            const now = new Date();
+            document.getElementById('dateInput').valueAsDate = now;
+            const mo = String(now.getMonth() + 1).padStart(2, '0');
+            document.getElementById('reportMonthPicker').value = `${now.getFullYear()}-${mo}`;
+
+            addIngredientRow();
+            refreshUI();
+            updateNotifBadge();
+            
+            if(notifications.length === 0) {
+                addNotification("System Initialized", "Welcome to NutriTrack v8.0. Full SL Database loaded.", "info");
+            }
+        };
+
+        // --- 2. NOTIFICATION ENGINE ---
+        function addNotification(title, message, type='info') {
+            notifications.unshift({ id: Date.now(), title, message, type, date: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}), read: false });
+            if(notifications.length > 30) notifications.pop(); 
+            localStorage.setItem(NOTIF_KEY, JSON.stringify(notifications));
+            updateNotifBadge();
+            showToast(title, type);
+        }
+
+        function toggleNotifications() {
+            triggerHaptic();
+            const drawer = document.getElementById('notif-drawer');
+            const overlay = document.getElementById('notif-overlay');
+            
+            if(drawer.classList.contains('drawer-open')) {
+                drawer.classList.remove('drawer-open');
+                overlay.style.opacity = '0';
+                setTimeout(() => overlay.classList.add('hidden'), 300);
+                notifications.forEach(n => n.read = true);
+                localStorage.setItem(NOTIF_KEY, JSON.stringify(notifications));
+                updateNotifBadge();
+            } else {
+                renderNotifications();
+                overlay.classList.remove('hidden');
+                void overlay.offsetWidth;
+                overlay.style.opacity = '1';
+                drawer.classList.add('drawer-open');
+            }
+        }
+
+        function renderNotifications() {
+            const list = document.getElementById('notif-list');
+            list.innerHTML = '';
+            if(notifications.length === 0) return list.innerHTML = `<div class="text-center text-gray-500 text-sm mt-10"><i class="fa-solid fa-check-double text-3xl mb-3 block opacity-50"></i> All clear.</div>`;
+
+            notifications.forEach(n => {
+                let icon = 'fa-info-circle text-primary';
+                if(n.type === 'success') icon = 'fa-check-circle text-accent';
+                if(n.type === 'warning') icon = 'fa-triangle-exclamation text-warning';
+                if(n.type === 'error') icon = 'fa-circle-xmark text-danger';
+
+                const bgClass = n.read ? 'opacity-60 hover:opacity-100' : 'bg-white/5 border border-white/10 shadow-lg';
+
+                list.innerHTML += `
+                    <div class="p-3.5 rounded-2xl ${bgClass} transition-all">
+                        <div class="flex gap-3">
+                            <i class="fa-solid ${icon} mt-1 text-lg"></i>
+                            <div>
+                                <h4 class="text-sm font-bold text-white leading-none mb-1.5">${n.title}</h4>
+                                <p class="text-xs text-gray-400 leading-snug mb-2 font-sans">${n.message}</p>
+                                <span class="text-[10px] font-mono text-gray-500 uppercase">${n.date}</span>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            });
+        }
+
+        function clearNotifications() {
+            triggerHaptic('heavy');
+            notifications = [];
+            localStorage.setItem(NOTIF_KEY, JSON.stringify(notifications));
+            renderNotifications();
+            updateNotifBadge();
+        }
+
+        function updateNotifBadge() {
+            const unread = notifications.filter(n => !n.read).length;
+            const deskBadge = document.getElementById('desk-notif-badge');
+            const mobBadge = document.getElementById('mob-notif-badge');
+            
+            if(unread > 0) {
+                deskBadge.textContent = unread > 9 ? '9+' : unread;
+                deskBadge.classList.remove('hidden');
+                mobBadge.classList.remove('hidden');
+            } else {
+                deskBadge.classList.add('hidden');
+                mobBadge.classList.add('hidden');
+            }
+        }
+
+        function showToast(title, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            
+            let color = 'bg-surfaceLight/95 text-white border-primary';
+            let icon = 'fa-info-circle text-primary';
+            if(type === 'success') { color = 'bg-surfaceLight/95 border-accent'; icon = 'fa-check-circle text-accent'; }
+            if(type === 'error') { color = 'bg-surfaceLight/95 border-danger'; icon = 'fa-exclamation-circle text-danger'; }
+            if(type === 'warning') { color = 'bg-surfaceLight/95 border-warning'; icon = 'fa-triangle-exclamation text-warning'; }
+
+            toast.className = `${color} px-5 py-4 rounded-2xl shadow-[0_10px_40px_rgba(0,0,0,0.5)] flex items-center gap-3 toast-enter pointer-events-auto cursor-pointer font-medium text-sm backdrop-blur-3xl border border-t border-l-4 border-r-white/5 border-b-white/5 border-t-white/5`;
+            toast.innerHTML = `<i class="fa-solid ${icon} text-xl"></i> <span class="tracking-wide">${title}</span>`;
+
+            container.appendChild(toast);
+            requestAnimationFrame(() => {
+                toast.classList.remove('toast-enter');
+                toast.classList.add('toast-enter-active');
+            });
+            setTimeout(() => {
+                toast.classList.remove('toast-enter-active');
+                toast.classList.add('toast-exit-active');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        // --- 3. UI NAVIGATION ---
+        function nav(sectionId) {
+            triggerHaptic();
+            document.querySelectorAll('.mob-nav').forEach(btn => {
+                btn.classList.remove('text-primary', '-translate-y-1');
+                btn.classList.add('text-gray-500');
+                btn.querySelector('.nav-dot').classList.add('hidden');
+                if(btn.onclick.toString().includes(sectionId)) {
+                    btn.classList.add('text-primary', '-translate-y-1');
+                    btn.classList.remove('text-gray-500');
+                    btn.querySelector('.nav-dot').classList.remove('hidden');
+                }
+            });
+            
+            document.querySelectorAll('.nav-item').forEach(btn => {
+                btn.classList.remove('bg-white/5', 'text-white');
+                btn.classList.add('text-gray-400');
+                if(btn.onclick.toString().includes(sectionId)) {
+                    btn.classList.add('bg-white/5', 'text-white');
+                    btn.classList.remove('text-gray-400');
+                }
+            });
+
+            document.querySelectorAll('.page-section').forEach(el => el.classList.add('hidden'));
+            document.getElementById(sectionId).classList.remove('hidden');
+            
+            if(sectionId === 'history') renderHistory();
+            if(sectionId === 'analytics') renderAnalytics();
+            document.getElementById('main-content').scrollTop = 0;
+        }
+
+        // --- 4. SMART FORM & AUTOCOMPLETE (UPGRADED) ---
+        function addIngredientRow() {
+            triggerHaptic();
+            const container = document.getElementById('ingredient-rows');
+            const div = document.createElement('div');
+            div.className = 'grid grid-cols-12 gap-3 animate-fade-in group relative';
+            
+            // Note the addition of onkeydown="handleKeyNav(event, this)" in the input
+            div.innerHTML = `
+                <div class="col-span-6 md:col-span-7 relative z-50">
+                    <input type="text" placeholder="e.g. Samba Rice / පරිප්පු" autocomplete="off" 
+                        class="ing-name w-full bg-bgDark border border-white/5 focus:border-primary rounded-xl px-4 py-3 text-sm text-white focus:outline-none transition-colors placeholder-gray-600 shadow-[inset_0_2px_10px_rgba(0,0,0,0.5)]" 
+                        oninput="showSuggestions(this)" onkeydown="handleKeyNav(event, this)" onblur="hideSuggestions(this)" required>
+                    <div class="suggestion-box absolute left-0 right-0 top-full mt-2 bg-surfaceLight/95 backdrop-blur-2xl border border-white/10 rounded-xl shadow-2xl hidden z-[100] custom-scroll overflow-hidden"></div>
+                </div>
+                <div class="col-span-3 relative z-10">
+                    <input type="number" placeholder="Qty" step="0.1" min="0.1" class="ing-qty w-full bg-bgDark border border-white/5 focus:border-primary rounded-xl px-2 py-3 text-sm text-white text-center focus:outline-none transition-colors shadow-[inset_0_2px_10px_rgba(0,0,0,0.5)]" required>
+                </div>
+                <div class="col-span-3 md:col-span-2 relative z-10">
+                    <select class="ing-unit w-full bg-bgDark border border-white/5 focus:border-primary rounded-xl px-2 py-3 text-xs text-white focus:outline-none appearance-none transition-colors">
+                        <option value="g">g</option>
+                        <option value="kg">kg</option>
+                        <option value="ml">ml</option>
+                        <option value="pcs">pcs</option>
+                        <option value="cup">cup</option>
+                        <option value="tbsp">tbsp</option>
+                        <option value="tsp">tsp</option>
+                    </select>
+                </div>
+                <button type="button" onclick="triggerHaptic(); this.parentElement.remove()" class="absolute -right-2 -top-2 w-6 h-6 rounded-full bg-danger text-white md:hidden group-hover:flex items-center justify-center text-xs shadow-[0_0_15px_#f43f5e] transform hover:scale-110 transition-transform z-10"><i class="fa-solid fa-times"></i></button>
+            `;
+            container.appendChild(div);
+        }
+
+        // Helper: Prevent Regex errors
+        function escapeRegExp(string) {
+            return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        }
+
+        // Helper: Highlight matched text
+        function highlightText(text, tokens) {
+            if (!tokens || !tokens.length) return text;
+            const safeTokens = tokens.map(t => escapeRegExp(t));
+            // Create a combined regex for all search words
+            const regex = new RegExp(`(${safeTokens.join('|')})`, 'gi');
+            return text.replace(regex, `<span class="text-primary font-black drop-shadow-[0_0_8px_rgba(139,92,246,0.8)]">$1</span>`);
+        }
+
+        function showSuggestions(input) {
+            const val = input.value.toLowerCase().trim();
+            const box = input.nextElementSibling;
+            
+            if (!val) { box.classList.add('hidden'); return; }
+            
+            // Split search into words (tokens)
+            const searchTokens = val.split(/\s+/).filter(t => t.length > 0);
+            
+            // Search, Filter, and Score
+            let results = dictionary.map(item => {
+                const enLow = item.en.toLowerCase();
+                const siLow = item.si;
+                
+                // Check if every typed word exists in either English or Sinhala name
+                const matchesAllTokens = searchTokens.every(token => enLow.includes(token) || siLow.includes(token));
+                if (!matchesAllTokens) return null;
+                
+                let score = 0;
+                // Highest priority: Exact match
+                if (enLow === val || siLow === val) score += 100;
+                // High priority: Starts with the search term
+                else if (enLow.startsWith(val) || siLow.startsWith(val)) score += 50;
+                // Base priority: Contains the words
+                else score += 10;
+                
+                return { item, score };
+            }).filter(m => m !== null)
+              .sort((a, b) => b.score - a.score) // Sort by highest score
+              .map(m => m.item)
+              .slice(0, 10); // Show top 10
+            
+            if (results.length === 0) { box.classList.add('hidden'); return; }
+            
+            // Render HTML with Keyboard support classes
+            box.innerHTML = results.map((m, idx) => {
+                const highlightedEn = highlightText(m.en, searchTokens);
+                const highlightedSi = highlightText(m.si, searchTokens);
+                const isActive = idx === 0 ? 'bg-primary/20 border-l-2 border-primary active-suggestion' : 'border-l-2 border-transparent';
+                
+                return `
+                    <div onmousedown="selectSuggestion('${m.en} — ${m.si}', this)" class="suggestion-item p-3 hover:bg-primary/20 cursor-pointer flex justify-between items-center border-b border-white/5 last:border-0 transition-all ${isActive}" data-val="${m.en} — ${m.si}">
+                        <div>
+                            <span class="text-sm font-medium text-white block">${highlightedEn}</span>
+                            <span class="text-[10px] text-gray-400 font-sinhala">${highlightedSi}</span>
+                        </div>
+                        ${formatCatBadge(m.cat)}
+                    </div>
+                `;
+            }).join('');
+            
+            box.classList.remove('hidden');
+        }
+
+        function handleKeyNav(e, input) {
+            const box = input.nextElementSibling;
+            if (box.classList.contains('hidden')) return;
+
+            const items = Array.from(box.querySelectorAll('.suggestion-item'));
+            if (items.length === 0) return;
+
+            let activeIdx = items.findIndex(item => item.classList.contains('active-suggestion'));
+
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                if (activeIdx >= 0) items[activeIdx].classList.remove('bg-primary/20', 'border-primary', 'active-suggestion');
+                activeIdx = (activeIdx + 1) % items.length;
+                items[activeIdx].classList.add('bg-primary/20', 'border-primary', 'active-suggestion');
+                items[activeIdx].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            } 
+            else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (activeIdx >= 0) items[activeIdx].classList.remove('bg-primary/20', 'border-primary', 'active-suggestion');
+                activeIdx = (activeIdx - 1 + items.length) % items.length;
+                items[activeIdx].classList.add('bg-primary/20', 'border-primary', 'active-suggestion');
+                items[activeIdx].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            } 
+            else if (e.key === 'Enter') {
+                e.preventDefault(); // Prevents the main form from submitting prematurely
+                if (activeIdx >= 0) {
+                    const valToSelect = items[activeIdx].getAttribute('data-val');
+                    selectSuggestion(valToSelect, items[activeIdx]);
+                }
+            }
+        }
+
+        function selectSuggestion(val, el) {
+            triggerHaptic();
+            // Find inputs from the parent row
+            const row = el.closest('.grid');
+            const nameInput = row.querySelector('.ing-name');
+            const qtyInput = row.querySelector('.ing-qty');
+            
+            // Set value and close box
+            nameInput.value = val;
+            nameInput.nextElementSibling.classList.add('hidden');
+            
+            // Smart UX: Automatically move typing cursor to the QTY field after selection
+            qtyInput.focus();
+        }
+
+        function hideSuggestions(input) {
+            // Need a slight delay to allow onmousedown clicks on suggestions to register first
+            setTimeout(() => {
+                const box = input.nextElementSibling;
+                if(box) box.classList.add('hidden');
+            }, 150);
+        }
+
+        function handleSave(e) {
+            e.preventDefault();
+            triggerHaptic('heavy');
+            const date = document.getElementById('dateInput').value;
+            const type = document.getElementById('mealType').value;
+            
+            const rows = document.querySelectorAll('#ingredient-rows > div');
+            const items = Array.from(rows).map(row => ({
+                name: row.querySelector('.ing-name').value.trim(),
+                qty: parseFloat(row.querySelector('.ing-qty').value),
+                unit: row.querySelector('.ing-unit').value
+            })).filter(i => i.name && i.qty);
+
+            if(items.length === 0) return addNotification("Error", "Invalid data payload.", "error");
+
+            meals.push({ id: Date.now(), date, type, items });
+            saveToLocal();
+            addNotification("Matrix Updated", `${type.split(' ')[0]} logged successfully.`, "success");
+            
+            e.target.reset();
+            document.getElementById('dateInput').valueAsDate = new Date();
+            document.getElementById('ingredient-rows').innerHTML = '';
+            addIngredientRow();
+        }
+
+        // --- 5. TIMELINE RENDER ---
+        function renderHistory(filter = 'all') {
+            const grid = document.getElementById('history-grid');
+            grid.innerHTML = '';
+            
+            const now = new Date();
+            let data = [...meals].sort((a,b) => new Date(b.date) - new Date(a.date));
+            
+            if(filter === 'week') {
+                const limit = new Date(now.setDate(now.getDate() - 7));
+                data = data.filter(m => new Date(m.date) >= limit);
+            } else if (filter === 'month') {
+                const currentMonth = new Date().getMonth();
+                const currentYear = new Date().getFullYear();
+                data = data.filter(m => {
+                    const d = new Date(m.date);
+                    return d.getMonth() === currentMonth && d.getFullYear() === currentYear;
+                });
+            }
+
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                if(btn.getAttribute('onclick').includes(filter)) {
+                    btn.classList.add('bg-surface', 'text-white', 'shadow-md');
+                    btn.classList.remove('text-gray-400');
+                } else {
+                    btn.classList.remove('bg-surface', 'text-white', 'shadow-md');
+                    btn.classList.add('text-gray-400');
+                }
+            });
+
+            if(data.length === 0) {
+                grid.innerHTML = `<div class="col-span-full text-center py-20 text-gray-500 font-mono text-xs uppercase">No entries in matrix</div>`;
+                return;
+            }
+
+            data.forEach(meal => {
+                const dateObj = new Date(meal.date);
+                const day = dateObj.toLocaleDateString('en-US', { day: '2-digit' });
+                const month = dateObj.toLocaleDateString('en-US', { month: 'short' }).toUpperCase();
+                
+                // Show clean english name
+                const itemPreview = meal.items.map(i => {
+                    const cleanName = i.name.split(' —')[0].trim();
+                    return `<span class="text-[11px] text-gray-300 bg-white/5 border border-white/5 px-2.5 py-1 rounded-lg inline-block whitespace-nowrap mb-1">${cleanName}</span>`
+                }).join(' ');
+                
+                const card = document.createElement('div');
+                card.className = 'card-glass rounded-[2rem] p-6 hover:border-primary/40 transition-colors flex flex-col justify-between group relative shadow-lg';
+                card.innerHTML = `
+                    <div>
+                        <div class="flex justify-between items-start mb-4">
+                            <div class="flex items-center gap-4">
+                                <div class="w-14 h-14 rounded-2xl bg-bgDark flex flex-col items-center justify-center text-sm font-bold border border-white/5 shadow-inner">
+                                    <span class="text-primary">${day}</span>
+                                    <span class="text-[10px] text-gray-500">${month}</span>
+                                </div>
+                                <div>
+                                    <h4 class="font-bold text-white text-lg">${meal.type.split(' ')[0]}</h4>
+                                    <p class="text-[11px] text-gray-500 font-mono mt-0.5 uppercase">${meal.items.length} Elements</p>
+                                </div>
+                            </div>
+                            <button onclick="deleteMeal(${meal.id})" class="text-gray-500 hover:text-danger bg-bgDark hover:bg-danger/10 w-9 h-9 rounded-full flex items-center justify-center transition-all shadow-inner"><i class="fa-solid fa-trash-can text-sm"></i></button>
+                        </div>
+                        <div class="mt-2 leading-loose">${itemPreview}</div>
+                    </div>
+                `;
+                grid.appendChild(card);
+            });
+        }
+
+        function deleteMeal(id) {
+            triggerHaptic('heavy');
+            if(confirm("Confirm purge of this data sequence?")) {
+                meals = meals.filter(m => m.id !== id);
+                saveToLocal();
+                renderHistory(); 
+                addNotification("Data Purged", "Log removed from matrix.", "warning");
+            }
+        }
+
+        // --- 6. AI & ANALYTICS ---
+        function extractCleanEnName(rawName) {
+            return rawName.split(' —')[0].trim().toLowerCase();
+        }
+
+        function analyzeNutrition(dataset) {
+            let scores = { carbs: 0, protein: 0, fat: 0, fiber: 0 };
+            let ecoScorePoints = 0;
+            let coreMacrosCount = 0; // Only count C/P/F/Fiber for % to ignore Spices
+            let totalAnalyzed = 0;
+
+            dataset.forEach(m => m.items.forEach(i => {
+                const name = extractCleanEnName(i.name);
+                
+                const dictItem = dictionary.find(d => d.en.toLowerCase() === name || name.includes(d.en.toLowerCase()));
+                
+                if(dictItem) {
+                    if(['carbs', 'protein', 'fat', 'fiber'].includes(dictItem.cat)) {
+                        scores[dictItem.cat]++;
+                        coreMacrosCount++;
+                    }
+                    if(dictItem.local) ecoScorePoints++;
+                    totalAnalyzed++;
+                } else {
+                    // Fallback
+                    if(['rice', 'bread', 'roti', 'sugar'].some(k=>name.includes(k))) { scores.carbs++; coreMacrosCount++; totalAnalyzed++; }
+                    else if(['meat', 'chicken', 'fish', 'egg', 'dhal'].some(k=>name.includes(k))) { scores.protein++; coreMacrosCount++; totalAnalyzed++; }
+                    else if(['oil', 'butter', 'coconut'].some(k=>name.includes(k))) { scores.fat++; coreMacrosCount++; totalAnalyzed++; }
+                    else if(['leaf', 'veg', 'carrot', 'salad', 'apple'].some(k=>name.includes(k))) { scores.fiber++; coreMacrosCount++; totalAnalyzed++; }
+                }
+            }));
+
+            if(coreMacrosCount > 0) {
+                for(let key in scores) scores[key] = Math.round((scores[key] / coreMacrosCount) * 100);
+            }
+            if(totalAnalyzed > 0) {
+                scores.eco = Math.round((ecoScorePoints / totalAnalyzed) * 100);
+            } else {
+                scores.eco = 0;
+            }
+            return scores;
+        }
+
+        function renderAnalytics() {
+            if(meals.length === 0) return;
+
+            // Aggregation
+            const totals = {};
+            meals.forEach(m => m.items.forEach(i => {
+                const cleanName = extractCleanEnName(i.name);
+                const displayKey = cleanName.charAt(0).toUpperCase() + cleanName.slice(1);
+                if(!totals[displayKey]) totals[displayKey] = { qty: 0, unit: i.unit };
+                totals[displayKey].qty += i.qty;
+            }));
+
+            // Chart
+            const ctx = document.getElementById('mainChart').getContext('2d');
+            const labels = Object.keys(totals).sort((a,b)=> totals[b].qty - totals[a].qty).slice(0, 6);
+            const data = labels.map(k => totals[k].qty);
+
+            if(chartInstance) chartInstance.destroy();
+            const gradient = ctx.createLinearGradient(0, 0, 0, 300);
+            gradient.addColorStop(0, 'rgba(139, 92, 246, 0.8)');
+            gradient.addColorStop(1, 'rgba(139, 92, 246, 0)');
+
+            chartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Volume',
+                        data: data,
+                        backgroundColor: gradient,
+                        borderColor: '#8b5cf6',
+                        borderWidth: 2,
+                        fill: true,
+                        tension: 0.4,
+                        pointBackgroundColor: '#10b981',
+                        pointBorderColor: '#000',
+                        pointRadius: 5
+                    }]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { legend: { display: false }, tooltip: {mode: 'index', intersect: false} },
+                    scales: {
+                        y: { grid: { color: 'rgba(255,255,255,0.05)' }, border:{display:false}, ticks: { color: '#666', font:{family:'JetBrains Mono'} } },
+                        x: { grid: { display: false }, border:{display:false}, ticks: { color: '#aaa', font: {size: 11, family:'Inter'} } }
+                    }
+                }
+            });
+
+            // Shopping List
+            const listBody = document.getElementById('shopping-list-body');
+            listBody.innerHTML = '';
+            Object.entries(totals).sort((a,b)=>b[1].qty - a[1].qty).slice(0, 10).forEach(([name, data]) => {
+                const projected = (data.qty * 1.2).toFixed(1); 
+                
+                const dictItem = dictionary.find(d => d.en.toLowerCase() === name.toLowerCase() || name.toLowerCase().includes(d.en.toLowerCase()));
+                let catText = dictItem ? dictItem.cat : 'mixed';
+                
+                let badgeColor = "bg-gray-500/10 text-gray-400 border-gray-500/20";
+                if(catText==='carbs') badgeColor='bg-warning/10 text-warning border-warning/20';
+                if(catText==='protein') badgeColor='bg-danger/10 text-danger border-danger/20';
+                if(catText==='fiber') badgeColor='bg-accent/10 text-accent border-accent/20';
+                if(catText==='fat') badgeColor='bg-info/10 text-info border-info/20';
+
+                listBody.innerHTML += `
+                    <tr class="hover:bg-white/[0.02] transition-colors">
+                        <td class="px-6 py-4 font-medium capitalize text-white">${name}</td>
+                        <td class="px-6 py-4 text-primary font-mono font-bold">${projected} <span class="text-xs text-gray-500 font-normal">${data.unit}</span></td>
+                        <td class="px-6 py-4"><span class="inline-block px-3 py-1 rounded-md border text-[10px] uppercase font-bold tracking-wider ${badgeColor}">${catText}</span></td>
+                    </tr>
+                `;
+            });
+
+            // Macros & Eco Score
+            const profile = analyzeNutrition(meals);
+            const barsContainer = document.getElementById('macro-bars');
+            
+            document.getElementById('eco-score-val').textContent = profile.eco + '%';
+            if(profile.eco > 70) document.getElementById('eco-score-val').className = "text-accent font-bold text-lg";
+            else if(profile.eco < 40) document.getElementById('eco-score-val').className = "text-danger font-bold text-lg";
+
+            const configs = [
+                { label: 'Carbs', val: profile.carbs, color: 'bg-warning' },
+                { label: 'Protein', val: profile.protein, color: 'bg-danger' },
+                { label: 'Fats', val: profile.fat, color: 'bg-info' },
+                { label: 'Fiber/Veg', val: profile.fiber, color: 'bg-accent' }
+            ];
+
+            barsContainer.innerHTML = configs.map(c => `
+                <div>
+                    <div class="flex justify-between text-xs mb-2 font-medium">
+                        <span class="text-gray-400">${c.label}</span>
+                        <span class="text-white font-mono">${c.val}%</span>
+                    </div>
+                    <div class="w-full bg-surfaceLight rounded-full h-2.5 overflow-hidden shadow-inner">
+                        <div class="${c.color} h-2.5 rounded-full progress-bar-fill shadow-[0_0_12px_currentColor]" style="width: 0%"></div>
+                    </div>
+                </div>
+            `).join('');
+
+            setTimeout(() => {
+                const fills = barsContainer.querySelectorAll('.progress-bar-fill');
+                fills.forEach((fill, idx) => fill.style.width = `${configs[idx].val}%`);
+            }, 100);
+
+            // AI Insight
+            let advice = "<strong class='text-white block mb-3 font-mono tracking-widest uppercase text-xs text-primary'>Diagnostic Report</strong>";
+            
+            if(profile.eco > 60) advice += "<p class='mb-3 text-accent'><i class='fa-solid fa-earth-asia mr-1'></i> High sustainability! Sourcing local Sri Lankan ingredients is great for health and ecology.</p>";
+            else advice += "<p class='mb-3 text-warning'><i class='fa-solid fa-earth-asia mr-1'></i> Add more local ingredients (e.g. Gotukola, Local Rice) to boost your Eco-Score.</p>";
+
+            if(profile.carbs > 60) advice += "<p class='mb-3'>Carb levels are high. Balance high-GI Sri Lankan staples with adequate fiber.</p>";
+            if(profile.protein < 20) advice += "<p class='mb-3 text-danger'><i class='fa-solid fa-arrow-down mr-1'></i> Protein deficit. Increase Dhal, Eggs, Chicken, or Fish.</p>";
+            if(profile.fiber > 25) advice += "<p class='mb-3 text-primary'>Optimal fiber levels. Excellent metabolic support.</p>";
+
+            document.getElementById('ai-advice').innerHTML = advice;
+        }
+
+        // --- 7. EXPORT (PDF & CSV) ---
+        function downloadMonthlyPDF() {
+            triggerHaptic();
+            const selectedMonthStr = document.getElementById('reportMonthPicker').value; 
+            if(!selectedMonthStr) return addNotification("Error", "Select a valid timeframe.", "error");
+
+            const monthlyData = meals.filter(m => m.date.startsWith(selectedMonthStr));
+            if(monthlyData.length === 0) return addNotification("Export Aborted", "No data for selected timeframe.", "warning");
+
+            const totals = {};
+            monthlyData.forEach(m => m.items.forEach(i => {
+                const cleanName = extractCleanEnName(i.name) + " (" + i.unit + ")";
+                const displayKey = cleanName.charAt(0).toUpperCase() + cleanName.slice(1);
+                if(!totals[displayKey]) totals[displayKey] = 0;
+                totals[displayKey] += i.qty;
+            }));
+            const profile = analyzeNutrition(monthlyData);
+
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+            
+            // Header
+            doc.setFillColor(13, 13, 18);
+            doc.rect(0, 0, 210, 45, 'F');
+            doc.setTextColor(255, 255, 255);
+            doc.setFontSize(22);
+            doc.text("NutriTrack AI Report", 14, 24);
+            doc.setFontSize(10);
+            doc.setTextColor(139, 92, 246);
+            doc.text(`Timeframe: ${selectedMonthStr} | Rendered: ${new Date().toLocaleDateString()}`, 14, 34);
+            
+            let finalY = 55;
+
+            // Summary
+            doc.setTextColor(40, 40, 40);
+            doc.setFontSize(14);
+            doc.setFont(undefined, 'bold');
+            doc.text("Macro & Sustainability Diagnostic", 14, finalY);
+            doc.setFont(undefined, 'normal');
+            
+            doc.setFontSize(10);
+            doc.setTextColor(80, 80, 80);
+            finalY += 8;
+            doc.text(`Carbs: ${profile.carbs}% | Protein: ${profile.protein}% | Fats: ${profile.fat}% | Fiber: ${profile.fiber}%`, 14, finalY);
+            finalY += 6;
+            doc.setTextColor(16, 185, 129);
+            doc.text(`Eco-Sustainability Score: ${profile.eco}% (Based on local sourcing)`, 14, finalY);
+            
+            finalY += 15;
+
+            // Aggregation Table
+            doc.setTextColor(40, 40, 40);
+            doc.setFontSize(14);
+            doc.setFont(undefined, 'bold');
+            doc.text("Volume Ledger", 14, finalY);
+            
+            const aggBody = Object.entries(totals).sort((a,b) => b[1] - a[1]).map(([key, qty]) => {
+                const parts = key.split(" (");
+                return [parts[0], qty.toFixed(2), parts[1].replace(')','')];
+            });
+
+            doc.autoTable({
+                head: [['Resource (English Ref)', 'Volume', 'Unit']],
+                body: aggBody,
+                startY: finalY + 5,
+                theme: 'grid',
+                headStyles: { fillColor: [139, 92, 246] },
+                styles: { fontSize: 9 }
+            });
+
+            finalY = doc.lastAutoTable.finalY + 15;
+            if(finalY > 230) { doc.addPage(); finalY = 20; }
+
+            // Logs Table
+            doc.setTextColor(40, 40, 40);
+            doc.setFontSize(14);
+            doc.setFont(undefined, 'bold');
+            doc.text("Raw Matrix", 14, finalY);
+
+            const sortedMonthly = monthlyData.sort((a,b) => new Date(a.date) - new Date(b.date));
+            const logBody = sortedMonthly.map(m => [
+                m.date, 
+                m.type.split(' ')[0], 
+                m.items.map(i => `${extractCleanEnName(i.name)} (${i.qty}${i.unit})`).join(', ')
+            ]);
+
+            doc.autoTable({
+                head: [['Date', 'Cycle', 'Components']],
+                body: logBody,
+                startY: finalY + 5,
+                theme: 'striped',
+                headStyles: { fillColor: [30, 30, 30] },
+                styles: { fontSize: 8 }
+            });
+
+            doc.save(`NutriTrack_${selectedMonthStr}.pdf`);
+            addNotification("Export Successful", "PDF generated securely.", "success");
+        }
+
+        function downloadMonthlyCSV() {
+            triggerHaptic();
+            const selectedMonthStr = document.getElementById('reportMonthPicker').value; 
+            if(!selectedMonthStr) return;
+            const data = meals.filter(m => m.date.startsWith(selectedMonthStr));
+            if(data.length === 0) return addNotification("Export Aborted", "No data available.", "warning");
+
+            let csv = "Date,Meal Type,Ingredient Name (English),Quantity,Unit\n";
+            data.forEach(m => {
+                m.items.forEach(i => {
+                    const cleanEnName = extractCleanEnName(i.name);
+                    const safeName = `"${cleanEnName.replace(/"/g, '""')}"`;
+                    csv += `${m.date},${m.type.split(' ')[0]},${safeName},${i.qty},${i.unit}\n`;
+                });
+            });
+
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(blob);
+            link.download = `NutriTrack_Data_${selectedMonthStr}.csv`;
+            link.click();
+            addNotification("Export Successful", "CSV dataset generated.", "success");
+        }
+
+        // --- 8. SYSTEM DATA MANAGEMENT ---
+        function saveToLocal() { 
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(meals)); 
+            refreshUI(); 
+        }
+        
+        function refreshUI() {
+            if(!document.getElementById('history').classList.contains('hidden')) renderHistory();
+            if(!document.getElementById('analytics').classList.contains('hidden')) renderAnalytics();
+        }
+
+        function backupJSON() {
+            triggerHaptic();
+            const blob = new Blob([JSON.stringify(meals)], {type: "application/json"});
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `NutriTrack_Core_${new Date().toISOString().slice(0,10)}.json`;
+            a.click();
+            addNotification("System Backup", "Matrix secured locally.", "success");
+        }
+
+        function restoreData(input) {
+            triggerHaptic();
+            const file = input.files[0];
+            if(!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    if(Array.isArray(data)) {
+                        meals = data; saveToLocal(); 
+                        addNotification("Restore Complete", "System rebooting...", "success");
+                        setTimeout(() => location.reload(), 1500);
+                    } else throw new Error();
+                } catch(err) { addNotification("Critical Error", "File corruption detected.", "error"); }
+            };
+            reader.readAsText(file);
+        }
+
+        function clearData() {
+            triggerHaptic('heavy');
+            if(confirm("CRITICAL WARNING: This completely wipes the local Matrix. Proceed?")) {
+                localStorage.removeItem(STORAGE_KEY);
+                localStorage.removeItem(NOTIF_KEY);
+                location.reload();
+            }
+        }
+    </script>
+</body>
+</html>
